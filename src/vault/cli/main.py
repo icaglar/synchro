@@ -14,6 +14,8 @@ from vault.application.linker import LinkError
 from vault.application.linker import link as _link
 from vault.application.linker import unlink as _unlink
 from vault.application.lister import ShowError, list_notes, show_note
+from vault.application.promoter import PromoteError
+from vault.application.promoter import promote as _promote
 from vault.application.resolver import ResolutionError, resolve
 from vault.application.validator import validate_path, validate_vault
 from vault.domain.note_type import NoteType
@@ -229,3 +231,18 @@ def edit(
     except EditError as e:
         typer.echo(f"Error: {e}", err=True)
         raise typer.Exit(code=1) from e
+
+
+@app.command()
+def promote(
+    note_id: Annotated[str, typer.Argument(help="Note ID to promote out of staging")],
+    scope: Annotated[str | None, typer.Option("--scope")] = None,
+) -> None:
+    """Move a staged note to its typed folder in the active vault."""
+    try:
+        resolved = _load_resolved(scope)
+        new_path = _promote(resolved, note_id)
+    except (ResolutionError, PromoteError) as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    typer.echo(f"Promoted to {new_path}")
