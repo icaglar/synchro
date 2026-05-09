@@ -4,6 +4,7 @@ from pathlib import Path
 from vault.application.resolver import Resolved
 from vault.domain.note_type import NoteType
 from vault.infrastructure.filesystem import NoteFile, list_note_files, read_note_file
+from vault.infrastructure.frontmatter import FrontmatterParseError
 
 
 class ShowError(Exception):
@@ -41,12 +42,13 @@ def list_notes(
         for path in list_note_files(root, note_type=None, include_staging=True):
             try:
                 nf = read_note_file(path)
-            except Exception:
+            except (OSError, FrontmatterParseError):
                 continue
             md = nf.metadata
             if note_type is not None and md.get("type") != note_type.value:
                 continue
-            tags = md.get("tags") or []
+            tags_raw = md.get("tags") or []
+            tags = tags_raw if isinstance(tags_raw, list) else []
             if tag is not None and tag not in tags:
                 continue
             if status is not None and md.get("status") != status:
@@ -57,7 +59,7 @@ def list_notes(
                     type=str(md.get("type", "")),
                     title=str(md.get("title", "")),
                     status=str(md.get("status", "")),
-                    tags=list(tags),
+                    tags=tags,
                     project=str(md.get("project", "")),
                     path=path,
                 )
@@ -71,7 +73,7 @@ def show_note(resolved: Resolved, note_id: str) -> NoteFile:
         for path in list_note_files(root, include_staging=True):
             try:
                 nf = read_note_file(path)
-            except Exception:
+            except (OSError, FrontmatterParseError):
                 continue
             if nf.metadata.get("id") == note_id:
                 return nf

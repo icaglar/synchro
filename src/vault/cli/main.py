@@ -131,4 +131,4 @@ def show(
         typer.echo(f"Error: {e}", err=True)
         raise typer.Exit(code=1) from e
     _console.print(nf.metadata)
-    _console.print(nf.body)
+    _console.print(nf.body, markup=False)
