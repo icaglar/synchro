@@ -1,7 +1,7 @@
 # Vault Foundation — Design
 
 **Date:** 2026-05-09
-**Status:** Approved
+**Status:** Approved (updated after dual-AI clash review 2026-05-09)
 **Sub-project:** #1 of 6 (Vault Foundation)
 **Parent system:** Knowledge Vault — atomic-note based codified-knowledge platform with reverse/forward agents, semantic search, and approval workflow.
 
@@ -113,7 +113,8 @@ A project may use either the in-repo `.vault/` or the fallback `~/vault/projects
 | `created_at` | `date` | ISO 8601 |
 | `updated_at` | `date` | ISO 8601 |
 | `project` | `str` | `shared` or `<project-name>` |
-| `source` | object | `{ type: manual\|reverse-agent\|forward-agent, evidence: list[str] }` |
+| `source` | object | `{ type: manual\|reverse-agent\|forward-agent, evidence: list[Evidence] }` where `Evidence = { url?: str, commit?: str, file_path?: str, note: str }` |
+| `schema_version` | `str` | Semver string, currently `"1.0"`. Allows future sub-projects to add required fields with a migration path. |
 | `related` | `list[str]` | Other note IDs (cross-references) |
 
 ### Type-specific models
@@ -147,6 +148,7 @@ Each type extends `BaseNote` with optional fields and a recommended body templat
 
 - `decision` notes use auto-incremented zero-padded 4-digit numbers (`synchro-adr-0007`). Next number = max numeric suffix found in the scope's `decisions/` folder + 1. Gaps are not reused. Counter is per-scope (shared and each project number independently).
 - All other types use slugified titles (`shared-concept-jwt`). Slug = lowercase, ASCII, hyphen-separated, max 60 chars.
+- **ID immutability:** IDs are frozen at creation time. Changing a note's `title` never changes its `id`. There is no `vault rename` command in v1; the ID is the stable identity, the title is display text.
 
 **ID collision** = same `id` field already exists anywhere within the same scope (across all type folders + staging). `vault new` checks before writing and aborts on collision; never silently overwrites.
 
@@ -193,6 +195,8 @@ name = "synchro"              # project ID slug; defaults to repo dirname
 | `vault show <id>` | Renders a single note (frontmatter + body) |
 | `vault validate [<path> \| --all]` | Runs schema + cross-ref validation, exits non-zero on errors |
 | `vault link <id-a> <id-b>` | Adds bidirectional `related[]` entries |
+| `vault unlink <id-a> <id-b>` | Removes bidirectional `related[]` entries |
+| `vault edit <id> [--no-editor]` | Opens note in `$EDITOR`; `--no-editor` skips editor (for agent/automated use) |
 | `vault promote <id>` | Moves a note from `meta/staging/` to its proper `<type>/` folder (Approval Workflow #2 will wrap this) |
 | `vault where` | Prints resolved shared + project vault paths |
 
@@ -246,13 +250,13 @@ Each module targets <300 lines. Domain layer has zero IO. Infrastructure handles
 - **Infrastructure:** `tmp_path` fixtures for filesystem read/write; round-trip frontmatter parsing.
 - **Application:** in-memory fixture vaults exercising resolver, creator, validator, lister, linker, promoter.
 - **CLI:** `typer.testing.CliRunner` for end-to-end command tests.
-- **Coverage targets:** 80%+ line, 75%+ branch on `domain` and `application` packages.
+- **Coverage targets:** 80%+ line, 75%+ branch on `domain` and `application` packages. `creator.py` and `resolver.py` must reach 100% branch coverage given their role as the data-contract enforcement points.
 - **Fixtures:** at least one valid and one invalid note per type, plus a small mixed shared+project vault.
 
 ## 12. Definition of Done
 
 - [ ] `pipx install .` produces a working `vault` command
-- [ ] All nine v1 CLI commands work end-to-end
+- [ ] All eleven v1 CLI commands work end-to-end
 - [ ] Six note types each have a pydantic model + at least one valid + one invalid fixture
 - [ ] `vault init --shared` and `vault init --project` both bootstrap correctly
 - [ ] `vault validate --all` traverses shared, project, and staging trees
