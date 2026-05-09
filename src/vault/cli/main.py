@@ -1,3 +1,4 @@
+import json as _json
 import os
 from datetime import date
 from pathlib import Path
@@ -24,6 +25,16 @@ from vault.infrastructure.config import load_global_config
 app = typer.Typer(help="Atomic note vault for codified engineering knowledge")
 
 _console = Console()
+
+
+def _to_jsonable(obj: object) -> object:
+    if isinstance(obj, dict):
+        return {k: _to_jsonable(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_to_jsonable(x) for x in obj]
+    if hasattr(obj, "isoformat"):
+        return obj.isoformat()
+    return obj
 
 _init_app = typer.Typer()
 app.add_typer(_init_app, name="init", invoke_without_command=True)
@@ -114,6 +125,7 @@ def list_cmd(
     status: Annotated[str | None, typer.Option("--status", help="Filter by status")] = None,
     tag: Annotated[str | None, typer.Option("--tag", help="Filter by tag")] = None,
     scope: Annotated[str | None, typer.Option("--scope", help="shared | project")] = None,
+    json_: Annotated[bool, typer.Option("--json", help="JSON output")] = False,
 ) -> None:
     """List notes in the active scope."""
     try:
@@ -123,6 +135,21 @@ def list_cmd(
         raise typer.Exit(code=1) from e
     note_type = NoteType(type_) if type_ else None
     summaries = list_notes(resolved, note_type=note_type, tag=tag, status=status)
+    if json_:
+        payload = [
+            {
+                "id": s.id,
+                "type": s.type,
+                "status": s.status,
+                "title": s.title,
+                "tags": s.tags,
+                "project": s.project,
+                "path": str(s.path),
+            }
+            for s in summaries
+        ]
+        typer.echo(_json.dumps(payload))
+        return
     table = Table(title="Notes")
     for col in ("id", "type", "status", "title", "tags"):
         table.add_column(col)
@@ -135,6 +162,7 @@ def list_cmd(
 def show(
     note_id: Annotated[str, typer.Argument(help="Note ID")],
     scope: Annotated[str | None, typer.Option("--scope")] = None,
+    json_: Annotated[bool, typer.Option("--json", help="JSON output")] = False,
 ) -> None:
     """Show a single note by ID."""
     try:
@@ -143,6 +171,9 @@ def show(
     except (ResolutionError, ShowError) as e:
         typer.echo(f"Error: {e}", err=True)
         raise typer.Exit(code=1) from e
+    if json_:
+        typer.echo(_json.dumps({"metadata": _to_jsonable(nf.metadata), "body": nf.body}))
+        return
     _console.print(nf.metadata)
     _console.print(nf.body, markup=False)
 
@@ -246,3 +277,28 @@ def promote(
         typer.echo(f"Error: {e}", err=True)
         raise typer.Exit(code=1) from e
     typer.echo(f"Promoted to {new_path}")
+
+
+@app.command()
+def where(
+    scope: Annotated[str | None, typer.Option("--scope")] = None,
+    json_: Annotated[bool, typer.Option("--json", help="JSON output")] = False,
+) -> None:
+    """Print resolved shared and project vault paths."""
+    try:
+        resolved = _load_resolved(scope)
+    except ResolutionError as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    if json_:
+        typer.echo(_json.dumps({
+            "shared": str(resolved.shared_root),
+            "project": str(resolved.project_root) if resolved.project_root else None,
+            "project_name": resolved.project_name,
+            "active_scope": resolved.active_scope,
+        }))
+        return
+    typer.echo(f"shared: {resolved.shared_root}")
+    typer.echo(f"project: {resolved.project_root if resolved.project_root else '<none>'}")
+    typer.echo(f"project_name: {resolved.project_name or '<none>'}")
+    typer.echo(f"active_scope: {resolved.active_scope}")
