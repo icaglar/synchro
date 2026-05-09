@@ -1,9 +1,15 @@
 import os
+from datetime import date
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
+from vault.application.creator import CreateError, create_note
 from vault.application.initializer import InitError, init_project_vault, init_shared_vault
+from vault.application.resolver import ResolutionError, resolve
+from vault.domain.note_type import NoteType
+from vault.infrastructure.config import load_global_config
 
 app = typer.Typer(help="Atomic note vault for codified engineering knowledge")
 
@@ -40,3 +46,45 @@ def init(
     except InitError as e:
         typer.echo(f"Error: {e}", err=True)
         raise typer.Exit(code=1) from e
+
+
+def _load_resolved(scope_override: str | None):  # noqa: ANN202
+    cfg = load_global_config(_global_config_path())
+    scope = scope_override if scope_override in ("shared", "project") else None
+    return resolve(
+        cwd=Path.cwd(),
+        shared_path=cfg.shared_path,
+        scope_override=scope,
+        default_scope=cfg.default_scope,
+    )
+
+
+@app.command()
+def new(
+    type_: Annotated[str, typer.Argument(metavar="TYPE", help="One of the 6 note types")],
+    title: Annotated[str, typer.Argument(help="Note title")],
+    scope: Annotated[str | None, typer.Option("--scope", help="shared | project")] = None,
+    tags: Annotated[list[str] | None, typer.Option("--tag", help="Tag (repeatable)")] = None,
+    no_editor: Annotated[bool, typer.Option("--no-editor", help="Skip opening $EDITOR")] = False,
+) -> None:
+    """Create a new note in the active staging area."""
+    try:
+        note_type = NoteType(type_)
+    except ValueError as e:
+        typer.echo(f"Error: invalid type {type_!r}", err=True)
+        raise typer.Exit(code=2) from e
+    try:
+        resolved = _load_resolved(scope)
+        nid = create_note(
+            resolved=resolved,
+            note_type=note_type,
+            title=title,
+            tags=tags or [],
+            today=date.today(),
+        )
+    except (CreateError, ResolutionError) as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    typer.echo(nid)
+    if not no_editor:
+        pass  # Editor wiring happens in Task 15
