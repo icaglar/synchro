@@ -78,6 +78,17 @@ def test_existing_ids_skips_file_without_string_id(resolved: Resolved):
     assert nid == "shared-concept-unique"
 
 
+def test_create_project_scope_without_project_root_raises(tmp_path: Path):
+    # Chaos: active_scope="project" but project_root/name are None — assert replaced by CreateError.
+    shared = tmp_path / "shared"
+    VaultLayout(shared).scaffold()
+    bad_resolved = Resolved(
+        shared_root=shared, project_root=None, project_name=None, active_scope="project"
+    )
+    with pytest.raises(CreateError, match="project vault not resolved"):
+        create_note(bad_resolved, NoteType.CONCEPT, "X", [], date(2026, 5, 9))
+
+
 def test_create_uses_project_scope(tmp_path: Path):
     shared = tmp_path / "shared"
     project = tmp_path / "repo" / ".vault"

@@ -29,8 +29,11 @@ def load_global_config(path: Path) -> GlobalConfig:
             editor="$EDITOR",
             default_scope="project",
         )
-    with path.open("rb") as f:
-        data = tomllib.load(f)
+    try:
+        with path.open("rb") as f:
+            data = tomllib.load(f)
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"invalid TOML in {path}: {e}") from e
     shared_raw = data.get("shared_path", "~/vault")
     editor = data.get("editor", "$EDITOR")
     scope = data.get("default_scope", "project")
@@ -47,8 +50,11 @@ def load_project_config(path: Path) -> ProjectConfig:
     if not path.exists():
         repo_dir = path.parent.parent if path.parent.name == ".vault" else path.parent
         return ProjectConfig(name=repo_dir.name)
-    with path.open("rb") as f:
-        data = tomllib.load(f)
+    try:
+        with path.open("rb") as f:
+            data = tomllib.load(f)
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"invalid TOML in {path}: {e}") from e
     name = data.get("name", "")
     if not isinstance(name, str) or not name.strip():
         raise ConfigError("project config field 'name' must be a non-empty string")

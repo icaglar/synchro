@@ -13,6 +13,7 @@ from vault.infrastructure.filesystem import (
     read_note_file,
     write_note_file,
 )
+from vault.infrastructure.frontmatter import FrontmatterParseError
 
 
 class CreateError(Exception):
@@ -28,7 +29,8 @@ class _ScopeContext:
 def _scope_context(resolved: Resolved) -> _ScopeContext:
     if resolved.active_scope == "shared":
         return _ScopeContext(root=resolved.shared_root, scope_name="shared")
-    assert resolved.project_root is not None and resolved.project_name is not None
+    if resolved.project_root is None or resolved.project_name is None:
+        raise CreateError("project scope active but project vault not resolved")
     return _ScopeContext(root=resolved.project_root, scope_name=resolved.project_name)
 
 
@@ -37,7 +39,7 @@ def _existing_ids(root: Path) -> list[str]:
     for path in list_note_files(root, include_staging=True):
         try:
             nf = read_note_file(path)
-        except Exception:
+        except (OSError, FrontmatterParseError):
             continue
         raw = nf.metadata.get("id")
         if isinstance(raw, str):

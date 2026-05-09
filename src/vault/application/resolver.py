@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from vault.infrastructure.config import load_project_config
+from vault.infrastructure.config import ConfigError, load_project_config
 from vault.infrastructure.filesystem import vault_root_marker
 
 Scope = Literal["shared", "project"]
@@ -41,7 +41,10 @@ def resolve(
     project_root = find_project_vault(cwd)
     project_name: str | None = None
     if project_root is not None:
-        cfg = load_project_config(project_root / "config.toml")
+        try:
+            cfg = load_project_config(project_root / "config.toml")
+        except ConfigError as e:
+            raise ResolutionError(f"project config error: {e}") from e
         project_name = cfg.name
 
     active: Scope

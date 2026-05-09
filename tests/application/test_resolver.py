@@ -94,6 +94,22 @@ def test_resolve_missing_shared_raises(tmp_path: Path):
         )
 
 
+def test_resolve_raises_when_project_config_is_corrupt(shared_vault: Path, tmp_path: Path):
+    # Chaos: project .vault exists but config.toml is invalid TOML.
+    repo = tmp_path / "badrepo"
+    (repo / "src").mkdir(parents=True)
+    project_root = repo / ".vault"
+    VaultLayout(project_root).scaffold()
+    (project_root / "config.toml").write_text("not = valid [ toml !!!\n")
+    with pytest.raises(ResolutionError, match="config error"):
+        resolve(
+            cwd=repo / "src",
+            shared_path=shared_vault,
+            scope_override=None,
+            default_scope="project",
+        )
+
+
 def test_resolve_default_scope_shared_with_project_present(shared_vault: Path, project_vault: Path):
     """Cover branch: project_root is not None but default_scope != 'project' → active = 'shared'."""
     res = resolve(

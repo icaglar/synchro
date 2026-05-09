@@ -52,3 +52,17 @@ def test_project_config_rejects_empty_name(tmp_path: Path):
     cfg_path.write_text('name = ""\n')
     with pytest.raises(ConfigError, match="name"):
         load_project_config(cfg_path)
+
+
+def test_global_config_raises_on_invalid_toml(tmp_path: Path):
+    cfg_path = tmp_path / "config.toml"
+    cfg_path.write_text("not = valid [ toml !!!\n")
+    with pytest.raises(ConfigError, match="invalid TOML"):
+        load_global_config(cfg_path)
+
+
+def test_project_config_raises_on_invalid_toml(tmp_path: Path):
+    cfg_path = tmp_path / "config.toml"
+    cfg_path.write_text("not = valid [ toml !!!\n")
+    with pytest.raises(ConfigError, match="invalid TOML"):
+        load_project_config(cfg_path)

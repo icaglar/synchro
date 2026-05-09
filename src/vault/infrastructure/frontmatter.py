@@ -29,4 +29,5 @@ def load_note(text: str) -> ParsedNote:
 
 def dump_note(metadata: dict[str, Any], body: str) -> str:
     yaml_text = yaml.safe_dump(metadata, sort_keys=False, allow_unicode=True).rstrip()
-    return f"---\n{yaml_text}\n---\n\n{body.lstrip()}\n"
+    normalized = body.lstrip("\n")
+    return f"---\n{yaml_text}\n---\n\n{normalized}\n"

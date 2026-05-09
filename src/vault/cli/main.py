@@ -20,7 +20,7 @@ from vault.application.promoter import promote as _promote
 from vault.application.resolver import ResolutionError, resolve
 from vault.application.validator import validate_path, validate_vault
 from vault.domain.note_type import NoteType
-from vault.infrastructure.config import load_global_config
+from vault.infrastructure.config import ConfigError, load_global_config
 
 app = typer.Typer(help="Atomic note vault for codified engineering knowledge")
 
@@ -72,12 +72,20 @@ def init(
 
 
 def _load_resolved(scope_override: str | None):  # noqa: ANN202
-    cfg = load_global_config(_global_config_path())
-    scope = scope_override if scope_override in ("shared", "project") else None
+    if scope_override is not None and scope_override not in ("shared", "project"):
+        raise typer.BadParameter(
+            f"scope must be 'shared' or 'project', got {scope_override!r}",
+            param_hint="'--scope'",
+        )
+    try:
+        cfg = load_global_config(_global_config_path())
+    except ConfigError as e:
+        typer.echo(f"Error: config error: {e}", err=True)
+        raise typer.Exit(code=1) from e
     return resolve(
         cwd=Path.cwd(),
         shared_path=cfg.shared_path,
-        scope_override=scope,
+        scope_override=scope_override,
         default_scope=cfg.default_scope,
     )
 
@@ -133,7 +141,11 @@ def list_cmd(
     except ResolutionError as e:
         typer.echo(f"Error: {e}", err=True)
         raise typer.Exit(code=1) from e
-    note_type = NoteType(type_) if type_ else None
+    try:
+        note_type = NoteType(type_) if type_ else None
+    except ValueError as e:
+        typer.echo(f"Error: invalid type {type_!r}", err=True)
+        raise typer.Exit(code=2) from e
     summaries = list_notes(resolved, note_type=note_type, tag=tag, status=status)
     if json_:
         payload = [
