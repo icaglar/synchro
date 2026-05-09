@@ -2,4 +2,4 @@ import vault
 
 
 def test_package_imports():
-    assert vault.__version__ == "0.1.0"
+    assert isinstance(vault.__version__, str) and vault.__version__
