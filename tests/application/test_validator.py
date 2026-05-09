@@ -1,11 +1,8 @@
 from pathlib import Path
 
-import pytest
-
 from vault.application.resolver import Resolved
 from vault.application.validator import (
     Severity,
-    ValidationReport,
     validate_path,
     validate_vault,
 )
@@ -30,7 +27,8 @@ def test_validate_valid_note(tmp_path: Path):
     shared = tmp_path / "shared"
     VaultLayout(shared).scaffold()
     p = shared / "concepts" / "jwt.md"
-    write_note_file(p, VALID_FRONTMATTER, "## Definition\nA token.\n## Why it matters\nx\n## Examples\nx\n## Pitfalls\nx\n")
+    body = "## Definition\nA token.\n## Why it matters\nx\n## Examples\nx\n## Pitfalls\nx\n"
+    write_note_file(p, VALID_FRONTMATTER, body)
     report = validate_path(p)
     assert report.errors == []
     assert report.warnings == []
@@ -80,7 +78,8 @@ def test_unresolved_related_warns(tmp_path: Path):
 def test_validate_vault_aggregates_errors(tmp_path: Path):
     shared = tmp_path / "shared"
     VaultLayout(shared).scaffold()
-    write_note_file(shared / "concepts" / "ok.md", VALID_FRONTMATTER, "## Definition\nx\n## Why it matters\nx\n## Examples\nx\n## Pitfalls\nx\n")
+    all_sections = "## Definition\nx\n## Why it matters\nx\n## Examples\nx\n## Pitfalls\nx\n"
+    write_note_file(shared / "concepts" / "ok.md", VALID_FRONTMATTER, all_sections)
     bad = {**VALID_FRONTMATTER, "id": "wrong-id-format"}
     write_note_file(shared / "concepts" / "bad.md", bad, "body")
     res = Resolved(shared_root=shared, project_root=None, project_name=None, active_scope="shared")

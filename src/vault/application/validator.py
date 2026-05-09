@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from vault.application.resolver import Resolved
 from vault.domain.note import note_from_dict
 from vault.domain.note_type import NoteType
-from vault.infrastructure.filesystem import list_note_files, read_note_file
+from vault.infrastructure.filesystem import NoteFile, list_note_files, read_note_file
 
 
 class Severity(StrEnum):
@@ -67,26 +67,29 @@ def validate_vault(resolved: Resolved) -> ValidationReport:
         roots.append(resolved.shared_root)
     elif resolved.project_root is not None:
         roots.append(resolved.project_root)
+    else:
+        report.errors.append((Path("."), "no vault root found for active scope"))
+        return report
 
+    note_files: dict[Path, NoteFile] = {}
     all_ids: set[str] = set()
-    paths: list[Path] = []
     for root in roots:
         for p in list_note_files(root, include_staging=True):
-            paths.append(p)
+            try:
+                nf = read_note_file(p)
+            except Exception as e:
+                report.errors.append((p, f"read error: {e}"))
+                continue
+            note_files[p] = nf
             sub = validate_path(p)
             report.errors.extend(sub.errors)
             report.warnings.extend(sub.warnings)
-            try:
-                nf = read_note_file(p)
-                if isinstance(nf.metadata.get("id"), str):
-                    all_ids.add(nf.metadata["id"])
-            except Exception:
-                pass
+            if isinstance(nf.metadata.get("id"), str):
+                all_ids.add(nf.metadata["id"])
 
-    for p in paths:
-        try:
-            nf = read_note_file(p)
-        except Exception:
+    errored = {path for path, _ in report.errors}
+    for p, nf in note_files.items():
+        if p in errored:
             continue
         for ref in nf.metadata.get("related") or []:
             if ref not in all_ids:

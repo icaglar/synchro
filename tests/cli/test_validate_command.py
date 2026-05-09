@@ -3,7 +3,7 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from vault.cli.main import app
-from vault.infrastructure.filesystem import VaultLayout, write_note_file
+from vault.infrastructure.filesystem import write_note_file
 
 runner = CliRunner()
 
