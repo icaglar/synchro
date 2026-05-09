@@ -4,14 +4,19 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from rich.console import Console
+from rich.table import Table
 
 from vault.application.creator import CreateError, create_note
 from vault.application.initializer import InitError, init_project_vault, init_shared_vault
+from vault.application.lister import ShowError, list_notes, show_note
 from vault.application.resolver import ResolutionError, resolve
 from vault.domain.note_type import NoteType
 from vault.infrastructure.config import load_global_config
 
 app = typer.Typer(help="Atomic note vault for codified engineering knowledge")
+
+_console = Console()
 
 _init_app = typer.Typer()
 app.add_typer(_init_app, name="init", invoke_without_command=True)
@@ -88,3 +93,42 @@ def new(
     typer.echo(nid)
     if not no_editor:
         pass  # Editor wiring happens in Task 15
+
+
+@app.command(name="list")
+def list_cmd(
+    type_: Annotated[str | None, typer.Option("--type", help="Filter by note type")] = None,
+    status: Annotated[str | None, typer.Option("--status", help="Filter by status")] = None,
+    tag: Annotated[str | None, typer.Option("--tag", help="Filter by tag")] = None,
+    scope: Annotated[str | None, typer.Option("--scope", help="shared | project")] = None,
+) -> None:
+    """List notes in the active scope."""
+    try:
+        resolved = _load_resolved(scope)
+    except ResolutionError as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    note_type = NoteType(type_) if type_ else None
+    summaries = list_notes(resolved, note_type=note_type, tag=tag, status=status)
+    table = Table(title="Notes")
+    for col in ("id", "type", "status", "title", "tags"):
+        table.add_column(col)
+    for s in summaries:
+        table.add_row(s.id, s.type, s.status, s.title, ",".join(s.tags))
+    _console.print(table)
+
+
+@app.command()
+def show(
+    note_id: Annotated[str, typer.Argument(help="Note ID")],
+    scope: Annotated[str | None, typer.Option("--scope")] = None,
+) -> None:
+    """Show a single note by ID."""
+    try:
+        resolved = _load_resolved(scope)
+        nf = show_note(resolved, note_id)
+    except (ResolutionError, ShowError) as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    _console.print(nf.metadata)
+    _console.print(nf.body)
