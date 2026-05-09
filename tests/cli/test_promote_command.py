@@ -16,6 +16,6 @@ def test_promote_command(tmp_path: Path, monkeypatch):
     runner.invoke(app, ["new", "concept", "JWT", "--scope", "shared", "--no-editor"])
     result = runner.invoke(app, ["promote", "shared-concept-jwt", "--scope", "shared"])
     assert result.exit_code == 0
-    assert (shared / "concepts").glob("*.md")
+    assert list((shared / "concepts").glob("*.md"))
     staging_files = list((shared / "meta" / "staging").glob("*.md"))
     assert staging_files == []
