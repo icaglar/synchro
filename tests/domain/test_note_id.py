@@ -83,3 +83,11 @@ def test_next_decision_number_increments():
 def test_next_decision_number_ignores_non_decision_ids():
     existing = ["synchro-concept-jwt", "synchro-adr-0002"]
     assert next_decision_number(existing) == "0003"
+
+
+def test_noteid_parse_prefix_in_suffix():
+    # Prefix token appearing again inside the suffix must not confuse the parser.
+    nid = NoteId.parse("shared-concept-another-concept-thing")
+    assert nid.scope == "shared"
+    assert nid.type is NoteType.CONCEPT
+    assert nid.suffix == "another-concept-thing"
