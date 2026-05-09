@@ -9,6 +9,9 @@ from rich.table import Table
 
 from vault.application.creator import CreateError, create_note
 from vault.application.initializer import InitError, init_project_vault, init_shared_vault
+from vault.application.linker import LinkError
+from vault.application.linker import link as _link
+from vault.application.linker import unlink as _unlink
 from vault.application.lister import ShowError, list_notes, show_note
 from vault.application.resolver import ResolutionError, resolve
 from vault.application.validator import validate_path, validate_vault
@@ -163,3 +166,33 @@ def validate(
         typer.echo(f"{sev.value.upper()} {msg}")
     if report.errors:
         raise typer.Exit(code=1)
+
+
+@app.command()
+def link(
+    a: Annotated[str, typer.Argument(help="First note ID")],
+    b: Annotated[str, typer.Argument(help="Second note ID")],
+    scope: Annotated[str | None, typer.Option("--scope")] = None,
+) -> None:
+    """Add a bidirectional related link between two notes."""
+    try:
+        resolved = _load_resolved(scope)
+        _link(resolved, a, b)
+    except (ResolutionError, LinkError) as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+
+
+@app.command()
+def unlink(
+    a: Annotated[str, typer.Argument(help="First note ID")],
+    b: Annotated[str, typer.Argument(help="Second note ID")],
+    scope: Annotated[str | None, typer.Option("--scope")] = None,
+) -> None:
+    """Remove a bidirectional related link between two notes."""
+    try:
+        resolved = _load_resolved(scope)
+        _unlink(resolved, a, b)
+    except (ResolutionError, LinkError) as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=1) from e
