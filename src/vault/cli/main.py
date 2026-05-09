@@ -8,6 +8,7 @@ from rich.console import Console
 from rich.table import Table
 
 from vault.application.creator import CreateError, create_note
+from vault.application.editor import EditError, open_in_editor, resolve_note_path
 from vault.application.initializer import InitError, init_project_vault, init_shared_vault
 from vault.application.linker import LinkError
 from vault.application.linker import link as _link
@@ -96,7 +97,13 @@ def new(
         raise typer.Exit(code=1) from e
     typer.echo(nid)
     if not no_editor:
-        pass  # Editor wiring happens in Task 15
+        cfg = load_global_config(_global_config_path())
+        try:
+            resolved2 = _load_resolved(scope)
+            path = resolve_note_path(resolved2, nid)
+            open_in_editor(path, editor_setting=cfg.editor)
+        except EditError as e:
+            typer.echo(f"warning: editor not invoked: {e}", err=True)
 
 
 @app.command(name="list")
@@ -194,5 +201,31 @@ def unlink(
         resolved = _load_resolved(scope)
         _unlink(resolved, a, b)
     except (ResolutionError, LinkError) as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+
+
+@app.command()
+def edit(
+    note_id: Annotated[str, typer.Argument(help="Note ID to edit")],
+    scope: Annotated[str | None, typer.Option("--scope")] = None,
+    no_editor: Annotated[
+        bool, typer.Option("--no-editor", help="Skip $EDITOR (for agents)")
+    ] = False,
+) -> None:
+    """Open a note in $EDITOR (or skip with --no-editor)."""
+    try:
+        resolved = _load_resolved(scope)
+        path = resolve_note_path(resolved, note_id)
+    except (ResolutionError, EditError) as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    if no_editor:
+        typer.echo(str(path))
+        return
+    cfg = load_global_config(_global_config_path())
+    try:
+        open_in_editor(path, editor_setting=cfg.editor)
+    except EditError as e:
         typer.echo(f"Error: {e}", err=True)
         raise typer.Exit(code=1) from e
