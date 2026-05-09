@@ -72,8 +72,8 @@ def list_note_files(
 
 
 def walk_vault_files(root: Path) -> Iterator[Path]:
-    staging_path = f"{_STAGING[0]}/{_STAGING[1]}"
-    for folder in [*FOLDER.values(), staging_path]:
+    staging_path = Path(_STAGING[0]) / _STAGING[1]
+    for folder in [*(Path(f) for f in FOLDER.values()), staging_path]:
         folder_path = root / folder
         if folder_path.is_dir():
             yield from folder_path.glob("*.md")
