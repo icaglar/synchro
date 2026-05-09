@@ -11,6 +11,7 @@ from vault.application.creator import CreateError, create_note
 from vault.application.initializer import InitError, init_project_vault, init_shared_vault
 from vault.application.lister import ShowError, list_notes, show_note
 from vault.application.resolver import ResolutionError, resolve
+from vault.application.validator import validate_path, validate_vault
 from vault.domain.note_type import NoteType
 from vault.infrastructure.config import load_global_config
 
@@ -132,3 +133,33 @@ def show(
         raise typer.Exit(code=1) from e
     _console.print(nf.metadata)
     _console.print(nf.body, markup=False)
+
+
+@app.command()
+def validate(
+    target: Annotated[Path | None, typer.Argument(help="Specific file to validate")] = None,
+    all_: Annotated[bool, typer.Option("--all", help="Validate the entire active vault")] = False,
+    scope: Annotated[str | None, typer.Option("--scope")] = None,
+) -> None:
+    """Validate one note file or the entire active-scope vault."""
+    if not (target or all_):
+        typer.echo("Error: must pass a file path or --all", err=True)
+        raise typer.Exit(code=2)
+    if target and all_:
+        typer.echo("Error: --all and a file path are mutually exclusive", err=True)
+        raise typer.Exit(code=2)
+    if target:
+        report = validate_path(target)
+    else:
+        try:
+            resolved = _load_resolved(scope)
+        except ResolutionError as e:
+            typer.echo(f"Error: {e}", err=True)
+            raise typer.Exit(code=1) from e
+        report = validate_vault(resolved)
+    for path, msg in report.errors:
+        typer.echo(f"ERROR {path}: {msg}")
+    for sev, msg in report.warnings:
+        typer.echo(f"{sev.value.upper()} {msg}")
+    if report.errors:
+        raise typer.Exit(code=1)
