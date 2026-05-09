@@ -9,7 +9,7 @@ FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "example_vault" / "shared"
 
 def test_fixture_vault_valid_files_pass():
     for path in list_note_files(FIXTURE_ROOT):
-        if path.stem == "broken" or "invalid" in path.stem:
+        if path.stem == "broken":
             continue
         report = validate_path(path)
         assert report.errors == [], f"{path}: {report.errors}"
@@ -28,5 +28,5 @@ def test_full_vault_validate_runs():
         shared_root=FIXTURE_ROOT, project_root=None, project_name=None, active_scope="shared"
     )
     report = validate_vault(res)
-    # We expect errors (from the broken fixtures) but the function must complete
     assert isinstance(report.errors, list)
+    assert len(report.errors) > 0, "expected validation errors from broken fixtures"
