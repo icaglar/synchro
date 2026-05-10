@@ -7,6 +7,9 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from mcp import types as mcp_types
+from mcp.server import Server
+from mcp.server.stdio import stdio_server
 from rich.console import Console
 from rich.table import Table
 
@@ -21,6 +24,8 @@ from vault.application.lister import ShowError, list_notes, show_note
 from vault.application.promoter import PromoteError
 from vault.application.promoter import promote as _promote
 from vault.application.resolver import ResolutionError, find_project_vault, resolve
+from vault.application.searcher import get_note as _get_note
+from vault.application.searcher import search_notes as _search_notes
 from vault.application.validator import validate_path, validate_vault
 from vault.domain.note_type import NoteType
 from vault.infrastructure.config import ConfigError, load_global_config
@@ -346,13 +351,37 @@ def index(
     )
 
 
+def _handle_search_notes(db, arguments: dict, valid_types: list[str]) -> str:
+    query = arguments.get("query", "")
+    n = min(int(arguments.get("n_results", 5)), 20)
+    note_type = arguments.get("note_type") or None
+    scope = arguments.get("scope") or None
+    if note_type and note_type not in valid_types:
+        return _json.dumps({"error": "invalid_note_type", "valid": valid_types})
+    try:
+        results = _search_notes(db=db, query=query, n_results=n, note_type=note_type, scope=scope)
+    except Exception as exc:
+        return _json.dumps({"error": "search_failed", "detail": str(exc)})
+    payload = [
+        {"id": r.id, "type": r.note_type, "title": r.title, "status": r.status,
+         "tags": r.tags, "score": r.score, "stale": r.stale, "content": r.content}
+        for r in results
+    ]
+    return _json.dumps(payload)
+
+
+def _handle_get_note(db, arguments: dict) -> str:
+    note_id = arguments.get("note_id", "")
+    try:
+        result = _get_note(db=db, note_id=note_id)
+    except Exception as exc:
+        return _json.dumps({"error": "get_failed", "detail": str(exc)})
+    if result is None:
+        return _json.dumps({"error": "not_found", "note_id": note_id})
+    return _json.dumps({"id": result.id, "path": result.path, "content": result.content})
+
+
 def _build_mcp_server(db):  # noqa: ANN001, ANN202
-    import mcp.types as mcp_types
-    from mcp.server import Server
-
-    from vault.application.searcher import get_note as _get_note
-    from vault.application.searcher import search_notes as _search_notes
-
     _valid_types = [t.value for t in NoteType]
     server = Server("vault")
 
@@ -389,47 +418,12 @@ def _build_mcp_server(db):  # noqa: ANN001, ANN202
     @server.call_tool()
     async def _call_tool(name: str, arguments: dict) -> list[mcp_types.TextContent]:
         if name == "search_notes":
-            query = arguments.get("query", "")
-            n = min(int(arguments.get("n_results", 5)), 20)
-            note_type = arguments.get("note_type") or None
-            scope = arguments.get("scope") or None
-            if note_type and note_type not in _valid_types:
-                return [mcp_types.TextContent(
-                    type="text",
-                    text=_json.dumps({"error": "invalid_note_type", "valid": _valid_types}),
-                )]
-            results = _search_notes(
-                db=db, query=query, n_results=n, note_type=note_type, scope=scope
-            )
-            payload = [
-                {
-                    "id": r.id,
-                    "type": r.note_type,
-                    "title": r.title,
-                    "status": r.status,
-                    "tags": r.tags,
-                    "score": r.score,
-                    "stale": r.stale,
-                    "content": r.content,
-                }
-                for r in results
-            ]
-            return [mcp_types.TextContent(type="text", text=_json.dumps(payload))]
-
-        if name == "get_note":
-            note_id = arguments.get("note_id", "")
-            result = _get_note(db=db, note_id=note_id)
-            if result is None:
-                return [mcp_types.TextContent(
-                    type="text",
-                    text=_json.dumps({"error": "not_found", "note_id": note_id}),
-                )]
-            return [mcp_types.TextContent(
-                type="text",
-                text=_json.dumps({"id": result.id, "path": result.path, "content": result.content}),
-            )]
-
-        return [mcp_types.TextContent(type="text", text=_json.dumps({"error": "unknown_tool"}))]
+            text = _handle_search_notes(db, arguments, _valid_types)
+        elif name == "get_note":
+            text = _handle_get_note(db, arguments)
+        else:
+            text = _json.dumps({"error": "unknown_tool"})
+        return [mcp_types.TextContent(type="text", text=text)]
 
     return server
 
@@ -448,15 +442,13 @@ def mcp() -> None:
         typer.echo("Error: index not found. Run 'vault index' first.", err=True)
         raise typer.Exit(code=1)
 
-    db = open_db(db_path)
-    server = _build_mcp_server(db)
+    with contextlib.closing(open_db(db_path)) as db:
+        server = _build_mcp_server(db)
 
-    async def _run() -> None:
-        from mcp.server.stdio import stdio_server
+        async def _run() -> None:
+            async with stdio_server() as (read_stream, write_stream):
+                await server.run(
+                    read_stream, write_stream, server.create_initialization_options()
+                )
 
-        async with stdio_server() as (read_stream, write_stream):
-            await server.run(
-                read_stream, write_stream, server.create_initialization_options()
-            )
-
-    asyncio.run(_run())
+        asyncio.run(_run())

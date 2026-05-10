@@ -61,4 +61,5 @@ async def test_mcp_get_note(mcp_env):
             result = await session.call_tool("get_note", {"note_id": "shared-concept-jwt"})
     data = json.loads(result.content[0].text)
     assert data["id"] == "shared-concept-jwt"
+    assert data["path"]  # non-empty path
     assert "JWT" in data["content"]
