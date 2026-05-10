@@ -4,9 +4,18 @@ from pathlib import Path
 
 import sqlite_vec
 
+EMBEDDING_DIM = 384
+
+_SEARCH_OVERFETCH_RATIO = 4
+_SEARCH_MAX_K = 100
+
 
 def _serialize_f32(embedding: list[float]) -> bytes:
-    return struct.pack(f"{len(embedding)}f", *embedding)
+    if len(embedding) != EMBEDDING_DIM:
+        raise ValueError(
+            f"embedding must be {EMBEDDING_DIM}-dimensional, got {len(embedding)}"
+        )
+    return struct.pack(f"{EMBEDDING_DIM}f", *embedding)
 
 
 def open_db(db_path: Path) -> sqlite3.Connection:
@@ -27,9 +36,9 @@ def open_db(db_path: Path) -> sqlite3.Connection:
             mtime      REAL NOT NULL
         )
     """)
-    conn.execute("""
+    conn.execute(f"""
         CREATE VIRTUAL TABLE IF NOT EXISTS note_vectors USING vec0(
-            embedding FLOAT[384]
+            embedding FLOAT[{EMBEDDING_DIM}]
         )
     """)
     conn.commit()
@@ -48,41 +57,41 @@ def upsert_note(
     embedding: list[float],
 ) -> None:
     vec_bytes = _serialize_f32(embedding)
-    existing = conn.execute(
-        "SELECT vec_rowid FROM notes WHERE id = ?", (note_id,)
-    ).fetchone()
+    with conn:
+        existing = conn.execute(
+            "SELECT vec_rowid FROM notes WHERE id = ?", (note_id,)
+        ).fetchone()
 
-    if existing and existing[0] is not None:
-        conn.execute(
-            "UPDATE note_vectors SET embedding = ? WHERE rowid = ?",
-            (vec_bytes, existing[0]),
-        )
-        conn.execute(
-            "UPDATE notes SET path=?, note_type=?, scope=?, status=?, indexed_at=?, mtime=? WHERE id=?",
-            (path, note_type, scope, status, indexed_at, mtime, note_id),
-        )
-    else:
-        cursor = conn.execute(
-            "INSERT INTO note_vectors(embedding) VALUES (?)", (vec_bytes,)
-        )
-        vec_rowid = cursor.lastrowid
-        conn.execute(
-            """INSERT OR REPLACE INTO notes
-               (id, vec_rowid, path, note_type, scope, status, indexed_at, mtime)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (note_id, vec_rowid, path, note_type, scope, status, indexed_at, mtime),
-        )
-    conn.commit()
+        if existing and existing[0] is not None:
+            conn.execute(
+                "UPDATE note_vectors SET embedding = ? WHERE rowid = ?",
+                (vec_bytes, existing[0]),
+            )
+            conn.execute(
+                "UPDATE notes SET path=?, note_type=?, scope=?, status=?, indexed_at=?, mtime=? WHERE id=?",
+                (path, note_type, scope, status, indexed_at, mtime, note_id),
+            )
+        else:
+            cursor = conn.execute(
+                "INSERT INTO note_vectors(embedding) VALUES (?)", (vec_bytes,)
+            )
+            vec_rowid = cursor.lastrowid
+            conn.execute(
+                """INSERT OR REPLACE INTO notes
+                   (id, vec_rowid, path, note_type, scope, status, indexed_at, mtime)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (note_id, vec_rowid, path, note_type, scope, status, indexed_at, mtime),
+            )
 
 
 def delete_note(conn: sqlite3.Connection, note_id: str) -> None:
-    row = conn.execute(
-        "SELECT vec_rowid FROM notes WHERE id = ?", (note_id,)
-    ).fetchone()
-    if row and row[0] is not None:
-        conn.execute("DELETE FROM note_vectors WHERE rowid = ?", (row[0],))
-    conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
-    conn.commit()
+    with conn:
+        row = conn.execute(
+            "SELECT vec_rowid FROM notes WHERE id = ?", (note_id,)
+        ).fetchone()
+        if row and row[0] is not None:
+            conn.execute("DELETE FROM note_vectors WHERE rowid = ?", (row[0],))
+        conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
 
 
 def get_note_row(conn: sqlite3.Connection, note_id: str) -> dict | None:
@@ -104,7 +113,7 @@ def search_vectors(
     scope: str | None,
 ) -> list[dict]:
     vec_bytes = _serialize_f32(query_embedding)
-    k = min(n * 4, 100)
+    k = min(n * _SEARCH_OVERFETCH_RATIO, _SEARCH_MAX_K)
     rows = conn.execute(
         "SELECT rowid, distance FROM note_vectors WHERE embedding MATCH ? AND k = ? ORDER BY distance",
         (vec_bytes, k),
