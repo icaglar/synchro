@@ -99,13 +99,13 @@ Behaviour per keypress:
 - Only notes with `status: proposed` are reviewable; others print an error and exit 1
 - `vault review` is not tested end-to-end in CI — `reviewer.py` is isolated so its approver calls are unit-tested separately
 
-### `vault approve <id> [--reason "..."]`
+### `vault approve <id>`
 
 ```bash
 vault approve shared-concept-idempotency
 ```
 
-Equivalent to choosing `a` in `vault review`. Intended for scripts and agents. The optional `--reason` is written as a `## Review Notes` section in the body.
+Equivalent to choosing `a` in `vault review`. Intended for scripts and agents. No reason field — approval needs no justification.
 
 ### `vault reject <id> [--reason "..."]`
 
@@ -161,7 +161,7 @@ class ApprovalError(Exception):
     pass
 
 def propose(resolved: Resolved, note_id: str) -> Path: ...
-def approve(resolved: Resolved, note_id: str, reason: str | None = None) -> Path: ...
+def approve(resolved: Resolved, note_id: str) -> Path: ...
 def reject(resolved: Resolved, note_id: str, reason: str | None = None) -> Path: ...
 def deprecate(resolved: Resolved, note_id: str, reason: str | None = None) -> Path: ...
 ```
