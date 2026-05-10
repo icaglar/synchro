@@ -44,3 +44,22 @@ def promote(resolved: Resolved, note_id: str) -> Path:
         if nf.metadata.get("id") == note_id:
             raise PromoteError(f"note {note_id} not in staging (already promoted)")
     raise PromoteError(f"note not found: {note_id}")
+
+
+def check_promote_preconditions(resolved: Resolved, note_id: str) -> None:
+    """Raises PromoteError if the note cannot be promoted to its typed folder."""
+    root = _scope_root(resolved)
+    staging = VaultLayout(root).staging()
+    for path in staging.glob("*.md"):
+        try:
+            nf = read_note_file(path)
+        except (OSError, FrontmatterParseError):
+            continue
+        if nf.metadata.get("id") == note_id:
+            note_type = NoteType(nf.metadata["type"])
+            target_dir = root / FOLDER[note_type]
+            target = target_dir / path.name
+            if target.exists():
+                raise PromoteError(f"target already exists: {target}")
+            return
+    raise PromoteError(f"note not found in staging: {note_id}")

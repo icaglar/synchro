@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from vault.application.creator import create_note
-from vault.application.promoter import PromoteError, promote
+from vault.application.promoter import PromoteError, check_promote_preconditions, promote
 from vault.application.resolver import Resolved
 from vault.domain.note_type import NoteType
 from vault.infrastructure.filesystem import VaultLayout
@@ -41,3 +41,26 @@ def test_promote_already_promoted_idempotent(staged):
     # promoting again should fail because the file is no longer in staging
     with pytest.raises(PromoteError, match="not in staging"):
         promote(res, nid)
+
+
+def test_check_promote_preconditions_passes(staged):
+    res, nid = staged
+    check_promote_preconditions(res, nid)  # must not raise
+
+
+def test_check_promote_preconditions_raises_when_target_exists(staged):
+    res, nid = staged
+    layout = VaultLayout(res.shared_root)
+    staging_file = next(layout.staging().glob("*.md"))
+    target_dir = res.shared_root / "concepts"
+    target_dir.mkdir(exist_ok=True)
+    (target_dir / staging_file.name).touch()
+    with pytest.raises(PromoteError, match="target already exists"):
+        check_promote_preconditions(res, nid)
+
+
+def test_check_promote_preconditions_raises_when_not_in_staging(staged):
+    res, nid = staged
+    promote(res, nid)  # move out of staging first
+    with pytest.raises(PromoteError, match="not found in staging"):
+        check_promote_preconditions(res, nid)
