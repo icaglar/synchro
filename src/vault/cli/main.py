@@ -8,6 +8,11 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from vault.application.approver import ApprovalError
+from vault.application.approver import approve as _approve
+from vault.application.approver import deprecate as _deprecate
+from vault.application.approver import propose as _propose
+from vault.application.approver import reject as _reject
 from vault.application.creator import CreateError, create_note
 from vault.application.editor import EditError, open_in_editor, resolve_note_path
 from vault.application.initializer import InitError, init_project_vault, init_shared_vault
@@ -18,6 +23,7 @@ from vault.application.lister import ShowError, list_notes, show_note
 from vault.application.promoter import PromoteError
 from vault.application.promoter import promote as _promote
 from vault.application.resolver import ResolutionError, resolve
+from vault.application.reviewer import review as _review
 from vault.application.validator import validate_path, validate_vault
 from vault.domain.note_type import NoteType
 from vault.infrastructure.config import ConfigError, load_global_config
@@ -314,3 +320,83 @@ def where(
     typer.echo(f"project: {resolved.project_root if resolved.project_root else '<none>'}")
     typer.echo(f"project_name: {resolved.project_name or '<none>'}")
     typer.echo(f"active_scope: {resolved.active_scope}")
+
+
+@app.command()
+def propose(
+    note_id: Annotated[str, typer.Argument(help="Note ID to submit for review")],
+    scope: Annotated[str | None, typer.Option("--scope")] = None,
+) -> None:
+    """Transition a draft note to proposed status."""
+    try:
+        resolved = _load_resolved(scope)
+        _propose(resolved, note_id)
+    except (ResolutionError, ApprovalError) as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    typer.echo(f"Proposed: {note_id}")
+
+
+@app.command()
+def review(
+    note_id: Annotated[str, typer.Argument(help="Note ID to review interactively")],
+    scope: Annotated[str | None, typer.Option("--scope")] = None,
+) -> None:
+    """Interactively review a proposed note (accept / reject / skip)."""
+    try:
+        resolved = _load_resolved(scope)
+        _review(resolved, note_id)
+    except (ResolutionError, ApprovalError) as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+
+
+@app.command()
+def approve(
+    note_id: Annotated[str, typer.Argument(help="Note ID to approve")],
+    scope: Annotated[str | None, typer.Option("--scope")] = None,
+) -> None:
+    """Approve a proposed note: validate and promote it out of staging."""
+    try:
+        resolved = _load_resolved(scope)
+        _approve(resolved, note_id)
+    except (ResolutionError, ApprovalError, PromoteError) as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    typer.echo(f"Approved: {note_id}")
+
+
+@app.command()
+def reject(
+    note_id: Annotated[str, typer.Argument(help="Note ID to reject")],
+    scope: Annotated[str | None, typer.Option("--scope")] = None,
+    reason: Annotated[
+        str | None, typer.Option("--reason", help="Reason for rejection")
+    ] = None,
+) -> None:
+    """Reject a proposed note: return it to draft status."""
+    try:
+        resolved = _load_resolved(scope)
+        _reject(resolved, note_id, reason=reason)
+    except (ResolutionError, ApprovalError) as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    typer.echo(f"Rejected: {note_id}")
+
+
+@app.command()
+def deprecate(
+    note_id: Annotated[str, typer.Argument(help="Note ID to deprecate")],
+    scope: Annotated[str | None, typer.Option("--scope")] = None,
+    reason: Annotated[
+        str | None, typer.Option("--reason", help="Reason for deprecation")
+    ] = None,
+) -> None:
+    """Mark a validated note as deprecated."""
+    try:
+        resolved = _load_resolved(scope)
+        _deprecate(resolved, note_id, reason=reason)
+    except (ResolutionError, ApprovalError) as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    typer.echo(f"Deprecated: {note_id}")
