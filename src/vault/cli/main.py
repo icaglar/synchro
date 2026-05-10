@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import json as _json
 import os
@@ -343,3 +344,119 @@ def index(
         f"skipped {result.skipped} unchanged, "
         f"removed {result.removed} deleted"
     )
+
+
+def _build_mcp_server(db):  # noqa: ANN001, ANN202
+    import mcp.types as mcp_types
+    from mcp.server import Server
+
+    from vault.application.searcher import get_note as _get_note
+    from vault.application.searcher import search_notes as _search_notes
+
+    _valid_types = [t.value for t in NoteType]
+    server = Server("vault")
+
+    @server.list_tools()
+    async def _list_tools() -> list[mcp_types.Tool]:
+        return [
+            mcp_types.Tool(
+                name="search_notes",
+                description=(
+                    "Search vault engineering knowledge notes by natural language query."
+                ),
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "n_results": {"type": "integer", "default": 5},
+                        "note_type": {"type": "string"},
+                        "scope": {"type": "string"},
+                    },
+                    "required": ["query"],
+                },
+            ),
+            mcp_types.Tool(
+                name="get_note",
+                description="Get the full content of a vault note by its ID.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {"note_id": {"type": "string"}},
+                    "required": ["note_id"],
+                },
+            ),
+        ]
+
+    @server.call_tool()
+    async def _call_tool(name: str, arguments: dict) -> list[mcp_types.TextContent]:
+        if name == "search_notes":
+            query = arguments.get("query", "")
+            n = min(int(arguments.get("n_results", 5)), 20)
+            note_type = arguments.get("note_type") or None
+            scope = arguments.get("scope") or None
+            if note_type and note_type not in _valid_types:
+                return [mcp_types.TextContent(
+                    type="text",
+                    text=_json.dumps({"error": "invalid_note_type", "valid": _valid_types}),
+                )]
+            results = _search_notes(
+                db=db, query=query, n_results=n, note_type=note_type, scope=scope
+            )
+            payload = [
+                {
+                    "id": r.id,
+                    "type": r.note_type,
+                    "title": r.title,
+                    "status": r.status,
+                    "tags": r.tags,
+                    "score": r.score,
+                    "stale": r.stale,
+                    "content": r.content,
+                }
+                for r in results
+            ]
+            return [mcp_types.TextContent(type="text", text=_json.dumps(payload))]
+
+        if name == "get_note":
+            note_id = arguments.get("note_id", "")
+            result = _get_note(db=db, note_id=note_id)
+            if result is None:
+                return [mcp_types.TextContent(
+                    type="text",
+                    text=_json.dumps({"error": "not_found", "note_id": note_id}),
+                )]
+            return [mcp_types.TextContent(
+                type="text",
+                text=_json.dumps({"id": result.id, "path": result.path, "content": result.content}),
+            )]
+
+        return [mcp_types.TextContent(type="text", text=_json.dumps({"error": "unknown_tool"}))]
+
+    return server
+
+
+@app.command()
+def mcp() -> None:
+    """Start the MCP server for Claude Code integration."""
+    try:
+        cfg = load_global_config(_global_config_path())
+    except ConfigError as e:
+        typer.echo(f"Error: config error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+
+    db_path = cfg.shared_path / "vault.db"
+    if not db_path.exists():
+        typer.echo("Error: index not found. Run 'vault index' first.", err=True)
+        raise typer.Exit(code=1)
+
+    db = open_db(db_path)
+    server = _build_mcp_server(db)
+
+    async def _run() -> None:
+        from mcp.server.stdio import stdio_server
+
+        async with stdio_server() as (read_stream, write_stream):
+            await server.run(
+                read_stream, write_stream, server.create_initialization_options()
+            )
+
+    asyncio.run(_run())
