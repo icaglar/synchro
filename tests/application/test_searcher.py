@@ -3,8 +3,15 @@ import numpy as np
 import pytest
 from vault.application.searcher import NoteResult, SearchResult, get_note, search_notes
 from vault.infrastructure.vector_store import open_db, upsert_note
+import vault.application.searcher as searcher_mod
 
 DIM = 384
+
+
+@pytest.fixture(autouse=True)
+def reset_cached_model():
+    yield
+    searcher_mod._cached_model = None
 
 
 def _vec(seed: float) -> list[float]:

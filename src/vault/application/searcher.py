@@ -10,6 +10,7 @@ from vault.infrastructure.vector_store import get_note_row, search_vectors
 
 _MODEL_NAME = "all-MiniLM-L6-v2"
 _cached_model: SentenceTransformer | None = None
+_MAX_COSINE_DISTANCE = 2.0
 
 
 def _get_model() -> SentenceTransformer:
@@ -39,7 +40,7 @@ class NoteResult:
 
 
 def _score(distance: float) -> float:
-    return round(max(0.0, 1.0 - distance / 2.0), 4)
+    return round(max(0.0, 1.0 - distance / _MAX_COSINE_DISTANCE), 4)
 
 
 def _is_stale(row: dict) -> bool:
@@ -56,15 +57,25 @@ def _read(path: str) -> str:
         return ""
 
 
+def _frontmatter_lines(content: str) -> list[str]:
+    lines = content.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return []
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            return lines[1:i]
+    return []
+
+
 def _extract_title(content: str) -> str:
-    for line in content.splitlines():
+    for line in _frontmatter_lines(content):
         if line.startswith("title:"):
             return line.split(":", 1)[1].strip().strip("\"'")
     return ""
 
 
 def _extract_tags(content: str) -> list[str]:
-    lines = content.splitlines()
+    lines = _frontmatter_lines(content)
     tags: list[str] = []
     in_tags = False
     for line in lines:
@@ -78,6 +89,8 @@ def _extract_tags(content: str) -> list[str]:
             stripped = line.lstrip()
             if stripped.startswith("- "):
                 tags.append(stripped[2:].strip())
+            elif stripped == "":
+                continue  # skip blank lines within block sequence
             else:
                 break
     return tags
