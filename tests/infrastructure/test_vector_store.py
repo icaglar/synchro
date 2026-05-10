@@ -17,6 +17,7 @@ def test_open_db_creates_schema(db):
         "SELECT name FROM sqlite_master WHERE type IN ('table','shadow')"
     ).fetchall()}
     assert "notes" in names
+    assert "note_vectors" in names
 
 def test_upsert_and_get(db):
     upsert_note(db, "id1", "/p/a.md", "concept", "shared", "draft", "2026-05-10T00:00:00Z", 1000.0, _vec(0.1))
