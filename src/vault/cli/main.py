@@ -10,6 +10,7 @@ from rich.table import Table
 
 from vault.application.creator import CreateError, create_note
 from vault.application.editor import EditError, open_in_editor, resolve_note_path
+from vault.application.indexer import index_vault
 from vault.application.initializer import InitError, init_project_vault, init_shared_vault
 from vault.application.linker import LinkError
 from vault.application.linker import link as _link
@@ -20,7 +21,8 @@ from vault.application.promoter import promote as _promote
 from vault.application.resolver import ResolutionError, resolve
 from vault.application.validator import validate_path, validate_vault
 from vault.domain.note_type import NoteType
-from vault.infrastructure.config import load_global_config
+from vault.infrastructure.config import ConfigError, load_global_config
+from vault.infrastructure.vector_store import open_db
 
 app = typer.Typer(help="Atomic note vault for codified engineering knowledge")
 
@@ -302,3 +304,39 @@ def where(
     typer.echo(f"project: {resolved.project_root if resolved.project_root else '<none>'}")
     typer.echo(f"project_name: {resolved.project_name or '<none>'}")
     typer.echo(f"active_scope: {resolved.active_scope}")
+
+
+@app.command()
+def index(
+    scope: Annotated[str | None, typer.Option("--scope", help="shared | project")] = None,
+    force: Annotated[
+        bool, typer.Option("--force", help="Re-embed all notes even if unchanged")
+    ] = False,
+) -> None:
+    """Build or update the semantic search index."""
+    try:
+        cfg = load_global_config(_global_config_path())
+    except ConfigError as e:
+        typer.echo(f"Error: config error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+
+    from vault.application.resolver import find_project_vault
+
+    roots: list[Path] = []
+    if scope in (None, "shared"):
+        roots.append(cfg.shared_path)
+    if scope in (None, "project"):
+        found = find_project_vault(Path.cwd())
+        if found:
+            roots.append(found)
+        elif scope == "project":
+            typer.echo("Error: no project vault found in cwd ancestry", err=True)
+            raise typer.Exit(code=1)
+
+    db = open_db(cfg.shared_path / "vault.db")
+    result = index_vault(roots=roots, db=db, force=force)
+    typer.echo(
+        f"indexed {result.indexed} notes, "
+        f"skipped {result.skipped} unchanged, "
+        f"removed {result.removed} deleted"
+    )
