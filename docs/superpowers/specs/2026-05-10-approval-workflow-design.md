@@ -1,7 +1,7 @@
 # Approval Workflow — Design
 
 **Date:** 2026-05-10
-**Status:** Approved
+**Status:** Approved (updated after dual-AI clash review 2026-05-10)
 **Sub-project:** #2 of 6 (Approval Workflow)
 **Parent system:** Knowledge Vault
 
@@ -52,6 +52,10 @@ Only valid transitions are permitted. Any command applied to a note in an incomp
 | `reject` | `proposed` | `draft` | No |
 | `deprecate` | `validated` | `deprecated` | No |
 
+**Terminal state:** `deprecated` is intentionally terminal — there is no exit transition. A deprecated note stays deprecated; it can be referenced but not re-proposed.
+
+**Unrecognised status inputs** (e.g., a note with `status: superseded` passed to `vault approve`) raise `ApprovalError("cannot approve: status is 'superseded'")` and exit 1.
+
 ## 4. CLI Commands
 
 ### `vault propose <id>`
@@ -97,7 +101,9 @@ Behaviour per keypress:
 | `s` | No-op, exits 0 |
 
 - Only notes with `status: proposed` are reviewable; others print an error and exit 1
+- `vault review` requires an interactive terminal. Piped or non-interactive invocations (e.g., from an automated agent) will fail at the keypress read — agents must use `vault approve` or `vault reject` directly
 - `vault review` is not tested end-to-end in CI — `reviewer.py` is isolated so its approver calls are unit-tested separately
+- Single-keypress input is implemented with `tty.setraw(sys.stdin.fileno())` + `sys.stdin.read(1)` + `termios.tcsetattr` restore in a `finally` block (stdlib-only; no new dependency)
 
 ### `vault approve <id>`
 
@@ -125,7 +131,7 @@ Sets `status: deprecated`, updates `updated_at`. Reason written to body if provi
 
 ## 5. Reason Storage
 
-When `--reason` is provided (for `reject`, `approve`, or `deprecate`), the text is written into the note body as a `## Review Notes` section:
+When `--reason` is provided (for `reject` or `deprecate`), the text is written into the note body as a `## Review Notes` section:
 
 ```markdown
 ## Review Notes
@@ -133,7 +139,13 @@ When `--reason` is provided (for `reject`, `approve`, or `deprecate`), the text 
 Definition section eksik
 ```
 
-If a `## Review Notes` section already exists, it is replaced. The section is appended at the end of the body if it does not exist.
+**Section boundary rule:** The `## Review Notes` section extends from its heading line to the next heading of level 2 or higher (`##`+), or to end of file if no such heading follows. Content after the section (e.g., a `## References` section) is preserved.
+
+**Code block exclusion:** Heading detection is performed only outside fenced code blocks. Lines inside ` ``` ` fences are not matched as section headers.
+
+If a `## Review Notes` section already exists (under the rules above), it is replaced. The section is appended at the end of the body if it does not exist.
+
+**Note:** `vault approve` does not accept `--reason`. Approval needs no justification. This is intentional.
 
 ## 6. Module Layout
 
@@ -147,7 +159,8 @@ src/vault/
 
 tests/
 ├── application/
-│   └── test_approver.py
+│   ├── test_approver.py
+│   └── test_reviewer.py
 └── cli/
     └── test_approval_commands.py
 ```
@@ -172,6 +185,8 @@ All functions:
 - Read/write frontmatter via existing `infrastructure/frontmatter.py` and `infrastructure/filesystem.py`
 - Call the existing `promoter.promote()` for auto-promote in `approve`
 
+**`approve` precondition check:** Before writing any frontmatter, `approve` calls `promoter.check_promote_preconditions(note_path)` (or equivalent) to verify the target typed-folder path does not already exist. If the precondition fails, `PromoteError` is raised before any mutation — no split-state can occur.
+
 ## 8. `reviewer.py` Interface
 
 ```python
@@ -180,7 +195,7 @@ def review(resolved: Resolved, note_id: str) -> None: ...
 
 - Builds a summary from `NoteFile` metadata + first 300 chars of body
 - Renders panel with `rich`
-- Reads a single keypress (no Enter required): `a`, `r`, `s`
+- Reads a single keypress (no Enter required): `a`, `r`, `s` — implemented via `tty.setraw` + `sys.stdin.read(1)` in a `try/finally` that restores terminal state with `termios.tcsetattr`
 - On `r`: prompts for optional reason with `rich.prompt.Prompt.ask`
 - Delegates to `approver.approve` / `approver.reject` accordingly
 - The prompt logic is extracted into a replaceable parameter for testing:
@@ -192,10 +207,13 @@ Both `approver.py` functions follow the same pattern used by `linker.py`:
 
 1. `read_note_file(path)` → get raw text + parsed metadata
 2. Mutate the relevant fields in the metadata dict
-3. Re-serialize frontmatter with `dump_frontmatter(metadata)` + original body
-4. `path.write_text(serialized)`
+3. If a reason is provided (`reject`, `deprecate`): apply the `## Review Notes` body mutation per §5 rules before serialization
+4. Re-serialize frontmatter with `dump_frontmatter(metadata)` + updated body
+5. Write atomically: write serialized content to a temp file in the same directory, then `os.replace(tmp, path)`
 
 `updated_at` is always set to `date.today()` on any status change.
+
+**Cross-reference:** Step 3 is defined by the boundary and replacement rules in §5. §9 and §5 together define the complete write operation.
 
 ## 10. Testing Strategy
 
@@ -209,11 +227,23 @@ Uses a fixture vault with notes at various statuses. No mocking — pure filesys
 | `propose` on non-draft | `ApprovalError` raised |
 | `approve`: proposed → validated + promoted | status updated, file moved to typed folder |
 | `approve` on non-proposed | `ApprovalError` raised |
+| `approve` with PromoteError precondition (target exists) | `PromoteError` raised before any frontmatter write |
 | `reject`: proposed → draft | status updated, file stays in staging |
 | `reject` with reason | `## Review Notes` section present in body |
-| `reject` replaces existing Review Notes | old section replaced |
+| `reject` replaces existing Review Notes with trailing section | old section replaced, trailing section preserved |
 | `deprecate`: validated → deprecated | status updated |
+| `deprecate` with reason | `## Review Notes` section present in body |
 | `deprecate` on non-validated | `ApprovalError` raised |
+
+### `test_reviewer.py`
+
+Uses `_prompt_fn` injection. No real terminal or keypress required.
+
+| Test | Assertion |
+|------|-----------|
+| accept path (`_prompt_fn` returns `'a'`) | `approve` called, status validated |
+| reject-with-reason path (`_prompt_fn` returns `('r', 'some reason')`) | `reject` called, Review Notes present |
+| skip path (`_prompt_fn` returns `'s'`) | no approver call, exits 0 |
 
 ### `test_approval_commands.py`
 
@@ -225,6 +255,7 @@ Uses `CliRunner` + fixture vault + `VAULT_CONFIG_PATH` env override.
 | `vault propose <id>` wrong status | exit 1 |
 | `vault approve <id>` | exit 0, file moved |
 | `vault reject <id> --reason "..."` | exit 0, Review Notes present |
+| `vault deprecate <id> --reason "..."` | exit 0, Review Notes present |
 | `vault deprecate <id>` | exit 0, status deprecated |
 | `vault review` | `reviewer.review` mocked, not invoked directly |
 
@@ -234,15 +265,18 @@ Uses `CliRunner` + fixture vault + `VAULT_CONFIG_PATH` env override.
 |-----------|-----------|
 | Note not found | `ApprovalError("note not found: <id>")`, exit 1 |
 | Wrong current status | `ApprovalError("cannot propose: status is 'validated'")`, exit 1 |
-| Promote fails (target exists) | `PromoteError` propagated, exit 1 |
+| Promote precondition fails (target exists) | `PromoteError` raised before any frontmatter mutation, exit 1 |
+| Promote fails after precondition passes | `PromoteError` propagated, exit 1 (rare; target appeared between check and move) |
 | Frontmatter parse error | `FrontmatterParseError` propagated, exit 1 |
 
 ## 12. Definition of Done
 
 - [ ] `vault propose` transitions `draft → proposed`
 - [ ] `vault approve` transitions `proposed → validated` and promotes the note
+- [ ] `vault approve` checks promote preconditions before writing any frontmatter
 - [ ] `vault reject` transitions `proposed → draft`, writes reason to body
 - [ ] `vault deprecate` transitions `validated → deprecated`
 - [ ] `vault review` renders summary and delegates to approver functions
+- [ ] `vault review` restores terminal state on exception via `try/finally`
 - [ ] Invalid status transitions exit non-zero with a clear message
 - [ ] All tests pass in CI; no model download, no external dependencies added
