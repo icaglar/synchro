@@ -68,7 +68,8 @@ def upsert_note(
                 (vec_bytes, existing[0]),
             )
             conn.execute(
-                "UPDATE notes SET path=?, note_type=?, scope=?, status=?, indexed_at=?, mtime=? WHERE id=?",
+                "UPDATE notes SET path=?, note_type=?, scope=?, status=?,"
+                " indexed_at=?, mtime=? WHERE id=?",
                 (path, note_type, scope, status, indexed_at, mtime, note_id),
             )
         else:
@@ -115,7 +116,8 @@ def search_vectors(
     vec_bytes = _serialize_f32(query_embedding)
     k = min(n * _SEARCH_OVERFETCH_RATIO, _SEARCH_MAX_K)
     rows = conn.execute(
-        "SELECT rowid, distance FROM note_vectors WHERE embedding MATCH ? AND k = ? ORDER BY distance",
+        "SELECT rowid, distance FROM note_vectors"
+        " WHERE embedding MATCH ? AND k = ? ORDER BY distance",
         (vec_bytes, k),
     ).fetchall()
 

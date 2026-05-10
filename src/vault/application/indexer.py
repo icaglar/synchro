@@ -1,7 +1,7 @@
 import sqlite3
 import sys
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sentence_transformers import SentenceTransformer
@@ -62,13 +62,18 @@ def index_vault(roots: list[Path], db: sqlite3.Connection, force: bool = False) 
             status = str(nf.metadata.get("status", "draft"))
 
             if len(nf.body) > _MAX_BODY_CHARS:
-                print(f"WARNING: truncated {note_id} ({len(nf.body)} chars → {_MAX_BODY_CHARS})", file=sys.stderr)
+                print(
+                    f"WARNING: truncated {note_id} ({len(nf.body)} chars → {_MAX_BODY_CHARS})",
+                    file=sys.stderr,
+                )
 
             embedding: list[float] = model.encode(
                 _embed_text(note_type, tags, title, nf.body)
             ).tolist()
-            indexed_at = datetime.now(timezone.utc).isoformat()
-            upsert_note(db, note_id, str(path), note_type, scope, status, indexed_at, mtime, embedding)
+            indexed_at = datetime.now(UTC).isoformat()
+            upsert_note(
+                db, note_id, str(path), note_type, scope, status, indexed_at, mtime, embedding
+            )
             result.indexed += 1
 
     result.removed = _remove_stale_notes(db, seen_ids)
