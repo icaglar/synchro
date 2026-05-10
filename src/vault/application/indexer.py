@@ -1,3 +1,5 @@
+import sqlite3
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,7 +24,16 @@ def _embed_text(note_type: str, tags: list[str], title: str, body: str) -> str:
     return f"type: {note_type}\ntags: {', '.join(tags)}\ntitle: {title}\n\n{body[:_MAX_BODY_CHARS]}"
 
 
-def index_vault(roots: list[Path], db, force: bool = False) -> IndexResult:
+def _remove_stale_notes(db: sqlite3.Connection, seen_ids: set[str]) -> int:
+    all_db_ids = {r[0] for r in db.execute("SELECT id FROM notes").fetchall()}
+    removed = 0
+    for stale_id in all_db_ids - seen_ids:
+        delete_note(db, stale_id)
+        removed += 1
+    return removed
+
+
+def index_vault(roots: list[Path], db: sqlite3.Connection, force: bool = False) -> IndexResult:
     model = SentenceTransformer(_MODEL_NAME)
     result = IndexResult()
     seen_ids: set[str] = set()
@@ -51,7 +62,7 @@ def index_vault(roots: list[Path], db, force: bool = False) -> IndexResult:
             status = str(nf.metadata.get("status", "draft"))
 
             if len(nf.body) > _MAX_BODY_CHARS:
-                print(f"WARNING: truncated {note_id} ({len(nf.body)} chars → {_MAX_BODY_CHARS})")
+                print(f"WARNING: truncated {note_id} ({len(nf.body)} chars → {_MAX_BODY_CHARS})", file=sys.stderr)
 
             embedding: list[float] = model.encode(
                 _embed_text(note_type, tags, title, nf.body)
@@ -60,9 +71,6 @@ def index_vault(roots: list[Path], db, force: bool = False) -> IndexResult:
             upsert_note(db, note_id, str(path), note_type, scope, status, indexed_at, mtime, embedding)
             result.indexed += 1
 
-    all_db_ids = {r[0] for r in db.execute("SELECT id FROM notes").fetchall()}
-    for stale_id in all_db_ids - seen_ids:
-        delete_note(db, stale_id)
-        result.removed += 1
+    result.removed = _remove_stale_notes(db, seen_ids)
 
     return result
