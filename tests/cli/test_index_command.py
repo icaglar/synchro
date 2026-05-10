@@ -57,3 +57,11 @@ def test_vault_index_skips_on_second_run(vault_env):
         result = runner.invoke(app, ["index", "--scope", "shared"])
     assert result.exit_code == 0
     assert "skipped 1" in result.output
+
+
+def test_vault_index_invalid_scope(vault_env):
+    root, config = vault_env
+    with patch.dict("os.environ", {"VAULT_CONFIG_PATH": str(config)}):
+        result = runner.invoke(app, ["index", "--scope", "foo"])
+    assert result.exit_code == 2
+    assert "invalid scope" in result.output

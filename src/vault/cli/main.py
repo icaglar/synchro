@@ -1,3 +1,4 @@
+import contextlib
 import json as _json
 import os
 from datetime import date
@@ -18,7 +19,7 @@ from vault.application.linker import unlink as _unlink
 from vault.application.lister import ShowError, list_notes, show_note
 from vault.application.promoter import PromoteError
 from vault.application.promoter import promote as _promote
-from vault.application.resolver import ResolutionError, resolve
+from vault.application.resolver import ResolutionError, find_project_vault, resolve
 from vault.application.validator import validate_path, validate_vault
 from vault.domain.note_type import NoteType
 from vault.infrastructure.config import ConfigError, load_global_config
@@ -320,7 +321,9 @@ def index(
         typer.echo(f"Error: config error: {e}", err=True)
         raise typer.Exit(code=1) from e
 
-    from vault.application.resolver import find_project_vault
+    if scope is not None and scope not in ("shared", "project"):
+        typer.echo(f"Error: invalid scope {scope!r}; must be 'shared' or 'project'", err=True)
+        raise typer.Exit(code=2)
 
     roots: list[Path] = []
     if scope in (None, "shared"):
@@ -333,8 +336,8 @@ def index(
             typer.echo("Error: no project vault found in cwd ancestry", err=True)
             raise typer.Exit(code=1)
 
-    db = open_db(cfg.shared_path / "vault.db")
-    result = index_vault(roots=roots, db=db, force=force)
+    with contextlib.closing(open_db(cfg.shared_path / "vault.db")) as db:
+        result = index_vault(roots=roots, db=db, force=force)
     typer.echo(
         f"indexed {result.indexed} notes, "
         f"skipped {result.skipped} unchanged, "
